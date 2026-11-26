@@ -135,6 +135,11 @@ Ajustes em algo que já existe (usabilidade, desempenho, visual, textos).
 - [ ] Trocar o ambiente (indoor/outdoor) na edição da planta
   - Hoje o ambiente da planta só é escolhido no tombamento (`EnvironmentPicker` em `NewPlant.tsx`); `EditPlant.tsx` não tem o seletor e, sem trocar de lugar, mantém o `environment` do período atual. Na planta sem lugar, a troca fecha o período atual e abre outro com o ambiente novo (nada retroativo, como a mudança de lugar). Na planta com lugar, o ambiente é do lugar: a edição mostra o do lugar e leva à troca na tela do lugar ("Pôr ao ar livre" / "Pôr dentro de casa"), que vale para todas as plantas dele.
 
+- [ ] Botão flutuante de foto animado enquanto a foto sobe
+  - Enquanto a foto nova está sendo enviada, o botão flutuante de fotografar vira um botão animado que mostra que está carregando, para ficar claro que o envio está em andamento. Volta ao normal quando o envio termina (ou falha).
+- [ ] Ordenação na Coleção
+  - Hoje a Coleção vem pelo nº de tombo, do mais novo para o mais antigo (`GET /plants`). Passa a ter um seletor de ordenação; o padrão é **última alteração**: a planta com o evento registrado mais recentemente vem primeiro.
+
 ## Ideias
 
 Funcionalidades novas ainda sem fase definida.
