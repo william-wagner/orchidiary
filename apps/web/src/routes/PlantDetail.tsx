@@ -228,13 +228,12 @@ export function PlantDetail() {
     grower: me.data?.name ?? null,
   };
   const shareOf = (p: Pick<Photo, "takenAt" | "caption">): SharePhoto => ({ ...sharePlant, date: typedDate(p.takenAt), caption: p.caption });
-  /** Amplia a capa a partir da miniatura tocada (a prancha, quando pronta, só na exsicata aberta) */
-  const zoomCover = (button: HTMLElement, id: "capa" | "capa-mini", withPlate: boolean) => {
+  /** Amplia a capa a partir da imagem tocada (a prancha, quando pronta, ou a foto) */
+  const zoomCover = (button: HTMLElement, id: "capa" | "capa-mini") => {
     const img = button.querySelector("img");
     if (!cover || !img) return;
-    const usePlate = withPlate && plate;
-    const src = usePlate ? illustrationUrl(cover.id, usePlate) : photoUrl(cover.id);
-    setViewing({ id, source: img, thumbSrc: src, fullSrc: src, alt: img.alt, fit: usePlate ? "contain" : "cover", share: shareOf(cover) });
+    const src = plate ? illustrationUrl(cover.id, plate) : photoUrl(cover.id);
+    setViewing({ id, source: img, thumbSrc: src, fullSrc: src, alt: img.alt, fit: plate ? "contain" : "cover", share: shareOf(cover) });
   };
 
   return (
@@ -248,7 +247,7 @@ export function PlantDetail() {
         </Link>
       </div>
 
-      {/* A exsicata: recolhida, a capa como polaroide; aberta, a prancha presa na página e a etiqueta */}
+      {/* A exsicata: recolhida, a capa (prancha ou foto) como polaroide; aberta, a prancha presa na página e a etiqueta */}
       <section className="cartao mt-2 px-4 py-4 shadow-caderno" aria-label="Exsicata">
         <h1>
           <button
@@ -272,15 +271,24 @@ export function PlantDetail() {
               {cover ? (
                 <button
                   type="button"
-                  aria-label="Ampliar foto de capa"
-                  className="block w-full cursor-zoom-in"
-                  onClick={(e) => zoomCover(e.currentTarget, "capa-mini", false)}
+                  aria-label={plate ? "Ampliar prancha botânica" : "Ampliar foto de capa"}
+                  className={`flex aspect-[4/3] w-full cursor-zoom-in items-center justify-center overflow-hidden ${plate ? "bg-prancha" : ""}`}
+                  onClick={(e) => zoomCover(e.currentTarget, "capa-mini")}
                 >
-                  <img
-                    src={photoUrl(cover.id)}
-                    alt={`Foto de capa de ${plant.nickname}`}
-                    className={`aspect-[4/3] w-full object-cover ${viewing?.id === "capa-mini" ? "invisible" : ""}`}
-                  />
+                  {plate ? (
+                    // como na coleção: zoom de 30% na prancha, que tem muita margem de papel
+                    <img
+                      src={illustrationUrl(cover.id, plate)}
+                      alt={`Prancha botânica de ${plant.nickname}`}
+                      className={`h-[130%] w-[130%] max-w-none shrink-0 object-contain ${viewing?.id === "capa-mini" ? "invisible" : ""}`}
+                    />
+                  ) : (
+                    <img
+                      src={photoUrl(cover.id)}
+                      alt={`Foto de capa de ${plant.nickname}`}
+                      className={`h-full w-full object-cover ${viewing?.id === "capa-mini" ? "invisible" : ""}`}
+                    />
+                  )}
                 </button>
               ) : (
                 <div className="flex aspect-[4/3] w-full flex-col items-center justify-center gap-2 bg-salvia-clara/60 text-[0.85rem] text-musgo">
@@ -308,7 +316,7 @@ export function PlantDetail() {
                   type="button"
                   aria-label={plate ? "Ampliar prancha botânica" : "Ampliar foto de capa"}
                   className="block h-full w-full cursor-zoom-in"
-                  onClick={(e) => zoomCover(e.currentTarget, "capa", true)}
+                  onClick={(e) => zoomCover(e.currentTarget, "capa")}
                 >
                   {plate ? (
                     // prancha inteira, sem corte: o fundo do container é o mesmo papel da ilustração
