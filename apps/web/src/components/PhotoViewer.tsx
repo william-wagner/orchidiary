@@ -1,22 +1,16 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
+import { type Box, clamp, reducedMotion, usePinchZoom, ZOOM_EASE } from "../lib/usePinchZoom.ts";
 import { ShareSheet, type SharePhoto } from "./ShareSheet.tsx";
 import { Icon } from "./ui.tsx";
 
-const MAX_SCALE = 5;
-const DOUBLE_TAP_SCALE = 2.5;
 const GAP = 16; // margem da foto ampliada até a borda da tela
 const OPEN_MS = 340;
 const CLOSE_MS = 280;
-const EASE = "cubic-bezier(0.2, 0.8, 0.2, 1)";
+const EASE = ZOOM_EASE;
 /** Arrastar para baixo (sem zoom) além disto fecha a foto */
 const DISMISS_DISTANCE = 110;
 
-type Box = { left: number; top: number; width: number; height: number };
-type Point = { x: number; y: number };
-
-const reducedMotion = () => window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-const clamp = (v: number, min: number, max: number) => Math.min(max, Math.max(min, v));
 
 /** Caixa da foto ampliada: o maior tamanho que cabe na tela mantendo a proporção. */
 function fitBox(ratio: number): Box {
@@ -81,7 +75,6 @@ export function PhotoViewer({
   const ratio = source.naturalWidth && source.naturalHeight ? source.naturalWidth / source.naturalHeight : source.offsetWidth / source.offsetHeight || 1;
   const [box, setBox] = useState(() => fitBox(ratio));
   const [fullLoaded, setFullLoaded] = useState(false);
-  const [zoomed, setZoomed] = useState(false);
   const [sharing, setSharing] = useState(false);
 
   const backdrop = useRef<HTMLDivElement>(null);
@@ -89,58 +82,39 @@ export function PhotoViewer({
   const stage = useRef<HTMLDivElement>(null); // zoom e arrasto
   const closing = useRef(false);
 
-  // estado do gesto fora do React: cada movimento escreve o transform direto
-  const view = useRef({ scale: 1, x: 0, y: 0 });
-  const pointers = useRef(new Map<number, Point>());
-  const gesture = useRef<{ scale: number; x: number; y: number; dist: number; mid: Point; moved: boolean } | null>(null);
-  const lastTap = useRef<{ t: number; p: Point } | null>(null);
-
-  const apply = useCallback((animate = false) => {
-    const el = stage.current;
-    if (!el) return;
-    const { scale, x, y } = view.current;
-    el.style.transition = animate ? `transform 220ms ${EASE}` : "none";
-    el.style.transform = `translate(${x}px, ${y}px) scale(${scale})`;
+  const zoom = usePinchZoom({
+    stage,
+    surface: backdrop,
+    box: () => box,
+    disabled: () => closing.current,
     // arrastando para baixo sem zoom: o fundo clareia para mostrar que vai fechar
-    if (backdrop.current && scale === 1) {
-      backdrop.current.style.transition = animate ? `opacity 220ms ${EASE}` : "none";
-      backdrop.current.style.opacity = String(1 - clamp(Math.abs(y) / 320, 0, 0.6));
-    }
-    setZoomed(scale > 1.01);
-  }, []);
-
-  /** Não deixa a foto ampliada sair da tela; abaixo de 1× volta ao tamanho de leitura. */
-  const settle = useCallback(() => {
-    const v = view.current;
-    if (v.scale <= 1) {
-      view.current = { scale: 1, x: 0, y: 0 };
-    } else {
-      const maxX = Math.max(0, (box.width * v.scale - window.innerWidth) / 2);
-      const maxY = Math.max(0, (box.height * v.scale - window.innerHeight) / 2);
-      v.x = clamp(v.x, -maxX, maxX);
-      v.y = clamp(v.y, -maxY, maxY);
-    }
-    apply(true);
-  }, [apply, box]);
-
-  /** Aproxima mantendo parado o ponto da tela sob os dedos (ou o cursor). */
-  const zoomAt = useCallback(
-    (scale: number, at: Point, from = view.current) => {
-      const cx = box.left + box.width / 2;
-      const cy = box.top + box.height / 2;
-      const px = (at.x - cx - from.x) / from.scale;
-      const py = (at.y - cy - from.y) / from.scale;
-      view.current = { scale, x: at.x - cx - scale * px, y: at.y - cy - scale * py };
+    onChange: (v, animate) => {
+      const el = backdrop.current;
+      if (!el || v.scale !== 1) return;
+      el.style.transition = animate ? `opacity 220ms ${ZOOM_EASE}` : "none";
+      el.style.opacity = String(1 - clamp(Math.abs(v.y) / 320, 0, 0.6));
     },
-    [box],
-  );
+    onPan: (d, end) => {
+      if (!end) {
+        zoom.view.current = { scale: 1, x: 0, y: d.y };
+        zoom.apply();
+      } else if (Math.abs(d.y) > DISMISS_DISTANCE) close();
+      else zoom.settle();
+    },
+    // toque fora da foto, sem zoom, devolve a foto ao livro
+    onTap: (p) => {
+      const outside = p.x < box.left || p.x > box.left + box.width || p.y < box.top || p.y > box.top + box.height;
+      if (outside && zoom.view.current.scale <= 1) close();
+    },
+  });
+  const { zoomed } = zoom;
 
   const close = useCallback(() => {
     if (closing.current) return;
     closing.current = true;
     const done = () => onClose();
     if (reducedMotion() || !frame.current || !stage.current) return done();
-    const { scale, x, y } = view.current;
+    const { scale, x, y } = zoom.view.current;
     stage.current.animate(
       [{ transform: `translate(${x}px, ${y}px) scale(${scale})` }, { transform: "translate(0, 0) scale(1)" }],
       { duration: CLOSE_MS, easing: EASE, fill: "forwards" },
@@ -159,7 +133,7 @@ export function PhotoViewer({
         { duration: CLOSE_MS, easing: EASE, fill: "forwards" },
       )
       .finished.then(done, done);
-  }, [box, fit, onClose, source]);
+  }, [box, fit, onClose, source, zoom.view]);
 
   // Abrir: parte de cima da miniatura e vem para perto
   useLayoutEffect(() => {
@@ -176,12 +150,12 @@ export function PhotoViewer({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
+  const { reset } = zoom;
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => e.key === "Escape" && close();
     const onResize = () => {
       setBox(fitBox(ratio));
-      view.current = { scale: 1, x: 0, y: 0 };
-      apply();
+      reset();
     };
     window.addEventListener("keydown", onKey);
     window.addEventListener("resize", onResize);
@@ -192,116 +166,14 @@ export function PhotoViewer({
       window.removeEventListener("resize", onResize);
       document.body.style.overflow = overflow;
     };
-  }, [apply, close, ratio]);
-
-  // Roda do mouse / pinça do trackpad (precisa de listener não passivo para o preventDefault)
-  useEffect(() => {
-    const el = backdrop.current;
-    if (!el) return;
-    let timer: number | undefined;
-    const onWheel = (e: WheelEvent) => {
-      e.preventDefault();
-      if (closing.current) return;
-      const scale = clamp(view.current.scale * Math.exp(-e.deltaY * (e.ctrlKey ? 0.01 : 0.002)), 1, MAX_SCALE);
-      zoomAt(scale, { x: e.clientX, y: e.clientY });
-      apply();
-      window.clearTimeout(timer);
-      timer = window.setTimeout(settle, 150);
-    };
-    el.addEventListener("wheel", onWheel, { passive: false });
-    return () => {
-      el.removeEventListener("wheel", onWheel);
-      window.clearTimeout(timer);
-    };
-  }, [apply, settle, zoomAt]);
-
-  function startGesture() {
-    const pts = [...pointers.current.values()];
-    const [a, b] = pts;
-    if (!a) return (gesture.current = null);
-    gesture.current = {
-      ...view.current,
-      dist: b ? Math.hypot(b.x - a.x, b.y - a.y) : 0,
-      mid: b ? { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 } : a,
-      moved: gesture.current?.moved ?? false,
-    };
-  }
-
-  function onPointerDown(e: React.PointerEvent) {
-    if (closing.current || pointers.current.size >= 2) return;
-    e.currentTarget.setPointerCapture(e.pointerId);
-    pointers.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
-    if (pointers.current.size === 1) gesture.current = null;
-    startGesture();
-  }
-
-  function onPointerMove(e: React.PointerEvent) {
-    if (!pointers.current.has(e.pointerId)) return;
-    pointers.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
-    const g = gesture.current;
-    if (!g) return;
-    const [a, b] = [...pointers.current.values()];
-    if (!a) return;
-    if (b) {
-      // pinça: escala pela distância entre os dedos, segue o ponto médio
-      const dist = Math.hypot(b.x - a.x, b.y - a.y);
-      const mid = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
-      const scale = clamp((g.scale * dist) / (g.dist || dist), 0.6, MAX_SCALE);
-      zoomAt(scale, g.mid, g);
-      view.current.x += mid.x - g.mid.x;
-      view.current.y += mid.y - g.mid.y;
-      g.moved = true;
-    } else {
-      const dx = a.x - g.mid.x;
-      const dy = a.y - g.mid.y;
-      if (!g.moved && Math.hypot(dx, dy) < 6) return;
-      g.moved = true;
-      // com zoom, arrasta a foto; sem zoom, só na vertical (arrastar para fechar)
-      view.current = g.scale > 1 ? { scale: g.scale, x: g.x + dx, y: g.y + dy } : { scale: 1, x: 0, y: g.y + dy };
-    }
-    apply();
-  }
-
-  function onPointerUp(e: React.PointerEvent) {
-    if (!pointers.current.delete(e.pointerId)) return;
-    const moved = gesture.current?.moved ?? false;
-    if (pointers.current.size > 0) {
-      // um dedo saiu da pinça: o outro continua arrastando dali
-      startGesture();
-      return;
-    }
-    gesture.current = null;
-    const v = view.current;
-    if (!moved) return onTap({ x: e.clientX, y: e.clientY });
-    if (v.scale <= 1 && Math.abs(v.y) > DISMISS_DISTANCE) return close();
-    settle();
-  }
-
-  function onTap(p: Point) {
-    const now = performance.now();
-    const prev = lastTap.current;
-    if (prev && now - prev.t < 300 && Math.hypot(p.x - prev.p.x, p.y - prev.p.y) < 30) {
-      lastTap.current = null;
-      if (view.current.scale > 1) view.current = { scale: 1, x: 0, y: 0 };
-      else zoomAt(DOUBLE_TAP_SCALE, p);
-      settle();
-      return;
-    }
-    lastTap.current = { t: now, p };
-    // toque fora da foto, sem zoom, devolve a foto ao livro
-    const outside = p.x < box.left || p.x > box.left + box.width || p.y < box.top || p.y > box.top + box.height;
-    if (outside && view.current.scale <= 1) close();
-  }
+  }, [close, ratio, reset]);
 
   return createPortal(
     <div role="dialog" aria-modal="true" aria-label={alt} className="fixed inset-0 z-30">
       <div
         ref={backdrop}
         className="absolute inset-0 touch-none overscroll-none bg-[#15201a]/88 backdrop-blur-[3px] select-none"
-        onPointerDown={onPointerDown}
-        onPointerMove={onPointerMove}
-        onPointerUp={onPointerUp}
-        onPointerCancel={onPointerUp}
+        {...zoom.handlers}
         style={{ cursor: zoomed ? "grab" : "zoom-in" }}
       />
       <div
