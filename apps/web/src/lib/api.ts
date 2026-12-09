@@ -166,6 +166,10 @@ export interface CollectionPlant extends Plant {
   inBloom: boolean;
   /** Selos do índice de conforto (últimos 7 dias, a pior primeiro); null quando a planta não tem índice */
   comfort: ComfortFlag[] | null;
+  /** Nome em texto corrido (táxon ou fórmula da cruza); null quando não determinada */
+  name: string | null;
+  /** Último registro no livro ou edição da planta (ISO): a ordem "Recentes" */
+  lastActivityAt: string | null;
 }
 
 /** Um lado da cruza: o táxon do catálogo, o nome livre ou null (desconhecido). */

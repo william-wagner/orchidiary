@@ -1,4 +1,13 @@
-import { joinsBatch, matchesSearch, plantSearchText } from "@orchidiary/shared";
+import {
+  COLLECTION_ORDERS,
+  type CollectionOrder,
+  DEFAULT_COLLECTION_ORDER,
+  joinsBatch,
+  matchesSearch,
+  parseCollectionOrder,
+  plantSearchText,
+  sortCollection,
+} from "@orchidiary/shared";
 import { useQuery } from "@tanstack/react-query";
 import { useMemo, useState } from "react";
 import { Link, useSearchParams } from "react-router";
@@ -51,10 +60,25 @@ export function Collection() {
       : outdoorFilter
         ? outdoor
         : plants.data;
-  const found = searching ? shown?.filter((p) => matchesSearch(indexed.get(p.id) ?? "", query)) : shown;
+  // a ordem também fica na URL (`?ordem=`); a padrão (Recentes) não aparece nela
+  const order = parseCollectionOrder(params.get("ordem"));
+  const filtered = searching ? shown?.filter((p) => matchesSearch(indexed.get(p.id) ?? "", query)) : shown;
+  const found = filtered && sortCollection(filtered, order);
   // o registro em lote vale para o lugar inteiro, com ou sem busca
   const batchable = shown?.filter((p) => joinsBatch(p.status)).length ?? 0;
-  const filterTo = (next: Record<string, string>) => setParams(searching ? { ...next, busca: query } : next, { replace: true });
+  // trocar de filtro mantém a busca e a ordem
+  const filterTo = (next: Record<string, string>) =>
+    setParams({ ...next, ...(searching && { busca: query }), ...(order !== DEFAULT_COLLECTION_ORDER && { ordem: order }) }, { replace: true });
+  const chooseOrder = (value: CollectionOrder) =>
+    setParams(
+      (prev) => {
+        const next = new URLSearchParams(prev);
+        if (value === DEFAULT_COLLECTION_ORDER) next.delete("ordem");
+        else next.set("ordem", value);
+        return next;
+      },
+      { replace: true },
+    );
   const choose = (id: string | null) => filterTo(id ? { local: id } : {});
   const chooseOutOfRange = () => filterTo({ conforto: "fora" });
   const chooseOutdoor = () => filterTo({ ambiente: "ar-livre" });
@@ -214,6 +238,31 @@ export function Collection() {
           <button type="button" onClick={() => search("")} className="mt-2 text-orquidea underline underline-offset-2">
             Limpar busca
           </button>
+        </div>
+      )}
+
+      {count > 1 && !!found?.length && (
+        <div role="radiogroup" aria-label="Ordenar a coleção" className="mb-3.5 flex items-center gap-2 px-5">
+          <span className="eyebrow shrink-0">Ordem</span>
+          <div className="flex min-w-0 flex-1 gap-1 overflow-x-auto [scrollbar-width:none]">
+            {COLLECTION_ORDERS.map((o) => {
+              const on = o.value === order;
+              return (
+                <button
+                  key={o.value}
+                  type="button"
+                  role="radio"
+                  aria-checked={on}
+                  onClick={() => chooseOrder(o.value)}
+                  className={`inline-flex min-h-9 shrink-0 items-center rounded-full px-3 text-[0.82rem] whitespace-nowrap transition-colors ${
+                    on ? "bg-salvia-clara font-medium text-tinta" : "text-musgo active:bg-salvia-clara"
+                  }`}
+                >
+                  {o.label}
+                </button>
+              );
+            })}
+          </div>
         </div>
       )}
 

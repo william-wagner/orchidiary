@@ -1,10 +1,11 @@
-import { and, asc, desc, eq, gte, inArray, isNull, lte, sql } from "drizzle-orm";
+import { and, asc, desc, eq, gte, inArray, isNotNull, isNull, lte, max, sql } from "drizzle-orm";
 import { Hono } from "hono";
 import { HTTPException } from "hono/http-exception";
 import { z } from "zod";
 import {
   COMFORT_DIMENSIONS,
   eventCreateSchema,
+  latestActivity,
   locationInputSchema,
   manualReadingSchema,
   occurrencesQuerySchema,
@@ -58,13 +59,50 @@ const rangeQuery = z.object({
   to: z.coerce.date().optional(),
 });
 
+/**
+ * Quando cada planta do usuário ganhou o último registro no livro, por tipo: foto,
+ * ocorrência, medição dela, medição do lugar onde está agora (desde que chegou lá) e
+ * mudança de local. Vale a data em que o registro foi feito (`created_at`), não a da
+ * ocorrência: uma foto antiga enviada hoje traz a planta para o topo.
+ */
+async function lastActivityByPlant(userId: string) {
+  const grouped = await Promise.all([
+    db.select({ plantId: photos.plantId, at: max(photos.createdAt) }).from(photos).where(eq(photos.userId, userId)).groupBy(photos.plantId),
+    db.select({ plantId: events.plantId, at: max(events.createdAt) }).from(events).where(eq(events.userId, userId)).groupBy(events.plantId),
+    db
+      .select({ plantId: manualReadings.plantId, at: max(manualReadings.createdAt) })
+      .from(manualReadings)
+      .where(and(eq(manualReadings.userId, userId), isNotNull(manualReadings.plantId)))
+      .groupBy(manualReadings.plantId),
+    db
+      .select({ plantId: plantLocations.plantId, at: max(manualReadings.createdAt) })
+      .from(plantLocations)
+      .innerJoin(plants, eq(plants.id, plantLocations.plantId))
+      .innerJoin(manualReadings, and(eq(manualReadings.placeId, plantLocations.placeId), gte(manualReadings.measuredAt, plantLocations.validFrom)))
+      .where(and(eq(plants.userId, userId), isNull(plantLocations.validTo)))
+      .groupBy(plantLocations.plantId),
+    db
+      .select({ plantId: plantLocations.plantId, at: max(plantLocations.createdAt) })
+      .from(plantLocations)
+      .innerJoin(plants, eq(plants.id, plantLocations.plantId))
+      .where(eq(plants.userId, userId))
+      .groupBy(plantLocations.plantId),
+  ]);
+  const by = new Map<string, (Date | string | null)[]>();
+  for (const { plantId, at } of grouped.flat()) {
+    if (!plantId) continue;
+    by.set(plantId, [...(by.get(plantId) ?? []), at]);
+  }
+  return by;
+}
+
 export const plantRoutes = new Hono<AppEnv>()
   .use(requireUser)
 
-  // Coleção: plantas com local atual, última foto e se está em flor
+  // Coleção: plantas com local atual, última foto, se está em flor e o último registro no livro
   .get("/", async (c) => {
     const userId = c.get("user").id;
-    const [rows, lastPhotos, lastBloomEvents] = await Promise.all([
+    const [rows, lastPhotos, lastBloomEvents, activity] = await Promise.all([
       db
         .select({ plant: plants, location: plantLocations, placeName: places.name })
         .from(plants)
@@ -82,6 +120,7 @@ export const plantRoutes = new Hono<AppEnv>()
         .from(events)
         .where(and(eq(events.userId, userId), inArray(events.type, ["bloom_start", "bloom_end"])))
         .orderBy(events.plantId, desc(events.occurredAt)),
+      lastActivityByPlant(userId),
     ]);
     const photoBy = new Map(lastPhotos.map((p) => [p.plantId, p.id]));
     const bloomBy = new Map(lastBloomEvents.map((e) => [e.plantId, e.type === "bloom_start"]));
@@ -102,10 +141,12 @@ export const plantRoutes = new Hono<AppEnv>()
     return c.json(
       rows.map((r) => {
         const cover = coverOf(r.plant);
-        const { name: _name, ...identity } = identityBy.get(r.plant.id)!;
+        const identity = identityBy.get(r.plant.id)!;
         return {
           ...r.plant,
           ...identity,
+          /** Último registro no livro (foto, ocorrência, medição, mudança de local) ou edição da planta: a ordem "Recentes" */
+          lastActivityAt: latestActivity(r.plant.createdAt, r.plant.updatedAt, ...(activity.get(r.plant.id) ?? [])),
           currentLocation: r.location && { ...r.location, placeName: r.placeName },
           lastPhotoId: cover,
           /** Quando a prancha botânica da capa ficou pronta (versiona a URL da imagem) */
