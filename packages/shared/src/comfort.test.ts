@@ -7,6 +7,7 @@ import {
   comfortDays,
   comfortFlags,
   comfortRanges,
+  dayComfort,
   type ComfortWeatherDay,
   digestBoundary,
   digestWindows,
@@ -104,4 +105,26 @@ test("resumo: virar de frio para calor conta como mudança", () => {
   const c = comfortChanges(vanda, weather("2026-09-21", [...cold, ...hot]), "2026-10-19");
   assert.equal(c.length, 1);
   assert.equal(c[0]!.label, "noites quentes");
+});
+
+test("dayComfort: legenda de um dia contra a ficha", () => {
+  const ranges = { night: { min: 14, max: 20 }, day: { min: 20, max: 30 }, humidity: { min: 50, max: 80 } };
+  const day = (tempMin: number | null, tempMax: number | null, humidityMean: number | null) => ({ date: "2026-11-14", tempMin, tempMax, humidityMean });
+
+  assert.deepEqual(dayComfort(day(17, 28, 72), ranges), { state: "inside", issues: [] });
+  // noite 1°C abaixo fica "perto"; umidade 20 pontos abaixo fica "fora" e vem primeiro
+  assert.deepEqual(dayComfort(day(13, 28, 30), ranges), {
+    state: "outside",
+    issues: [
+      { dimension: "humidity", state: "outside", direction: -1, label: "ar seco" },
+      { dimension: "night", state: "near", direction: -1, label: "noites frias" },
+    ],
+  });
+  // dimensão sem valor no dia ou sem faixa na ficha não conta
+  assert.deepEqual(dayComfort(day(null, 33, null), { day: ranges.day }), {
+    state: "outside",
+    issues: [{ dimension: "day", state: "outside", direction: 1, label: "dias quentes" }],
+  });
+  assert.equal(dayComfort(day(null, null, null), ranges), null);
+  assert.equal(dayComfort(day(17, 28, 72), {}), null);
 });

@@ -153,6 +153,47 @@ export function comfortFlags(
   return out.sort((x, y) => y.count - x.count);
 }
 
+export interface DayComfortIssue {
+  dimension: ComfortDimension;
+  state: "near" | "outside";
+  direction: -1 | 1;
+  /** "noites frias", "ar seco"… */
+  label: string;
+}
+
+export interface DayComfort {
+  /** O pior estado entre as dimensões com faixa e clima no dia */
+  state: ComfortState;
+  /** O que saiu da faixa, o mais longe primeiro */
+  issues: DayComfortIssue[];
+}
+
+const STATE_RANK: Record<ComfortState, number> = { inside: 0, near: 1, outside: 2 };
+
+/**
+ * Um dia de clima contra as faixas da ficha, para a legenda das fotos do dia.
+ * null quando nenhuma dimensão tem faixa e valor naquele dia.
+ */
+export function dayComfort(day: ComfortWeatherDay, ranges: Partial<ComfortRanges>): DayComfort | null {
+  let state: ComfortState | null = null;
+  const found: Array<DayComfortIssue & { rank: number; diff: number }> = [];
+  for (const dimension of COMFORT_DIMENSIONS) {
+    const range = ranges[dimension];
+    const value = VALUE_OF[dimension](day);
+    if (!range || value == null) continue;
+    const c = classifyComfort(value, range, COMFORT_MARGIN[dimension]);
+    if (state == null || STATE_RANK[c.state] > STATE_RANK[state]) state = c.state;
+    if (c.state !== "inside" && c.direction !== 0) {
+      found.push({ dimension, state: c.state, direction: c.direction, label: COMFORT_LABEL[dimension][c.direction], rank: STATE_RANK[c.state], diff: c.diff });
+    }
+  }
+  if (state == null) return null;
+  const issues = found
+    .sort((a, b) => b.rank - a.rank || b.diff - a.diff)
+    .map(({ dimension, state, direction, label }) => ({ dimension, state, direction, label }));
+  return { state, issues };
+}
+
 /** Último fechamento de quinzena do resumo, em `today` ou antes. */
 export function digestBoundary(today: IsoDate, anchor: IsoDate = COMFORT_DIGEST_ANCHOR): IsoDate {
   const n = daysBetween(anchor, today);

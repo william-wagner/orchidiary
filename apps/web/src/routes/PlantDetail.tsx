@@ -1,10 +1,10 @@
-import { type DiaryEntry, foldPhotoDays, formatLocality, joinsBatch } from "@orchidiary/shared";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { type ComfortRanges, dayComfort, type DiaryEntry, foldPhotoDays, formatLocality, joinsBatch, toLocalDate } from "@orchidiary/shared";
+import { type QueryClient, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { type FormEvent, Fragment, type ReactNode, useMemo, useState } from "react";
 import { Link, useLocation, useParams } from "react-router";
 import { ClimatePanel } from "../components/ClimatePanel.tsx";
 import { CoverSheet } from "../components/CoverSheet.tsx";
-import { type DayAction, DayStory } from "../components/DayStory.tsx";
+import { type DayAction, type DayClimate, DayStory } from "../components/DayStory.tsx";
 import { MovePrompt } from "../components/MovePrompt.tsx";
 import { PhotoCapture } from "../components/PhotoCapture.tsx";
 import { PhotoViewer } from "../components/PhotoViewer.tsx";
@@ -22,13 +22,14 @@ import {
   type LocationCheck,
   type Photo,
   photoUrl,
+  type PlantComfort,
   type PlantLocation,
   type Timeline,
 } from "../lib/api.ts";
 import { useMe } from "../lib/auth.tsx";
 import { coverOf } from "../lib/cover.ts";
 import { chipTone, EVENT_ICON, EVENT_LABEL, STAMPED, stampTone } from "../lib/events.ts";
-import { accession, coords, environmentLabel, monthHeading, typedDate } from "../lib/format.ts";
+import { accession, coords, environmentLabel, LOCAL_TZ, monthHeading, typedDate } from "../lib/format.ts";
 
 const QUICK_EVENTS = ["watering", "fertilizing", "bloom_start", "new_growth"] as const;
 
@@ -49,10 +50,32 @@ type Item =
   | { kind: "reading"; at: string; id: string; temperature: number | null; humidity: number | null; placeName: string | null };
 
 /** Lugar onde a planta estava num instante (o período cobre [validFrom, validTo)). */
-function placeNameAt(locations: PlantLocation[], at: string) {
+function locationAt(locations: PlantLocation[], at: string) {
   const t = Date.parse(at);
-  const loc = locations.find((l) => Date.parse(l.validFrom) <= t && (l.validTo === null || t < Date.parse(l.validTo)));
-  return loc?.placeName ?? null;
+  return locations.find((l) => Date.parse(l.validFrom) <= t && (l.validTo === null || t < Date.parse(l.validTo)));
+}
+
+function placeNameAt(locations: PlantLocation[], at: string) {
+  return locationAt(locations, at)?.placeName ?? null;
+}
+
+/** Faixas da ficha, de qualquer janela do painel de clima já carregada (são as mesmas em todas) */
+function cachedRanges(qc: QueryClient, plantId: string): Partial<ComfortRanges> | null {
+  for (const [, data] of qc.getQueriesData<PlantComfort>({ queryKey: ["comfort", plantId] })) {
+    if (data?.status === "ok") return Object.fromEntries(data.dimensions.map((d) => [d.dimension, d.range]));
+  }
+  return null;
+}
+
+/** Clima do dia das fotos, no lugar onde a planta estava, e o dia contra a ficha */
+function dayClimate(t: Timeline, at: string, ranges: Partial<ComfortRanges> | null): DayClimate {
+  const date = toLocalDate(new Date(at), LOCAL_TZ);
+  const weather = t.weather.findLast((w) => w.date === date) ?? null;
+  return {
+    weather,
+    environment: locationAt(t.locations, at)?.environment ?? null,
+    comfort: weather && ranges ? dayComfort(weather, ranges) : null,
+  };
 }
 
 const chip =
@@ -105,7 +128,13 @@ export function PlantDetail() {
   const [showReading, setShowReading] = useState(false);
   const [changingCover, setChangingCover] = useState(false);
   /** Fotos de um dia abertas em tela cheia, com as ações do dia como legenda */
-  const [story, setStory] = useState<{ photos: Photo[]; actions: DayAction[]; place: string | null; start: number } | null>(null);
+  const [story, setStory] = useState<{
+    photos: Photo[];
+    actions: DayAction[];
+    place: string | null;
+    climate: DayClimate;
+    start: number;
+  } | null>(null);
   const [batch, setBatch] = useState<{ place: { id: string; name: string }; action: BatchAction } | null>(null);
   /** Foto ampliada: a capa ("capa") ou uma foto do livro (o id dela) */
   const [viewing, setViewing] = useState<{
@@ -364,6 +393,7 @@ export function PlantDetail() {
                             photos: photosOf(en.photos),
                             actions: actionsOf(en.actions),
                             place: placeNameAt(locations, at),
+                            climate: dayClimate(timeline.data!, at, cachedRanges(qc, plant.id)),
                             start,
                           })
                         }
@@ -482,6 +512,7 @@ export function PlantDetail() {
           photos={story.photos}
           actions={story.actions}
           place={story.place}
+          climate={story.climate}
           sharePlant={sharePlant}
           startIndex={story.start}
           onClose={() => setStory(null)}
