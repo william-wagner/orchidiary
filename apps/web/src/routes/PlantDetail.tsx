@@ -124,6 +124,8 @@ export function PlantDetail() {
   const [pendingMove, setPendingMove] = useState<{ check: LocationCheck; takenAt: string } | null>(null);
   const [showReading, setShowReading] = useState(false);
   const [changingCover, setChangingCover] = useState(false);
+  /** A exsicata abre recolhida: o dia a dia é o diário, não a etiqueta */
+  const [sheetOpen, setSheetOpen] = useState(false);
   /** Fotos de um dia abertas em tela cheia, com as ações do dia como legenda */
   const [story, setStory] = useState<{
     photos: Photo[];
@@ -226,6 +228,14 @@ export function PlantDetail() {
     grower: me.data?.name ?? null,
   };
   const shareOf = (p: Pick<Photo, "takenAt" | "caption">): SharePhoto => ({ ...sharePlant, date: typedDate(p.takenAt), caption: p.caption });
+  /** Amplia a capa a partir da miniatura tocada (a prancha, quando pronta, só na exsicata aberta) */
+  const zoomCover = (button: HTMLElement, id: "capa" | "capa-mini", withPlate: boolean) => {
+    const img = button.querySelector("img");
+    if (!cover || !img) return;
+    const usePlate = withPlate && plate;
+    const src = usePlate ? illustrationUrl(cover.id, usePlate) : photoUrl(cover.id);
+    setViewing({ id, source: img, thumbSrc: src, fullSrc: src, alt: img.alt, fit: usePlate ? "contain" : "cover", share: shareOf(cover) });
+  };
 
   return (
     <main className="px-5 pt-3 pb-8">
@@ -238,87 +248,142 @@ export function PlantDetail() {
         </Link>
       </div>
 
-      <header className="mt-2 mb-5">
-        <p className="eyebrow">{accession(plant.accessionNumber)}</p>
-        <h1 className="mt-1.5 text-[2.35rem] leading-[1.08] tracking-[-0.03em] [overflow-wrap:anywhere]">
-          <PlantTaxon plant={plant} /> <OriginFlag origin={plantOrigin(plant)} />
-        </h1>
-        <PlantFormula plant={plant} className="mt-1.5 block font-serif text-[1.2rem] leading-snug text-folhagem [overflow-wrap:anywhere]" />
-        <p className="mt-1.5 font-serif text-[1.15rem] text-folhagem italic">{plant.nickname}</p>
-      </header>
-
-      {/* A exsicata: a prancha presa na página e a etiqueta com os dados */}
-      <section className="overflow-hidden rounded-xl border border-linha bg-folha shadow-caderno sm:grid sm:grid-cols-2" aria-label="Exsicata">
-        <div className={`fixada flex h-72 items-center justify-center p-5 ${plate ? "bg-prancha" : "bg-salvia-clara/60"}`}>
-          {cover ? (
-            <button
-              type="button"
-              aria-label={plate ? "Ampliar prancha botânica" : "Ampliar foto de capa"}
-              className="block h-full w-full cursor-zoom-in"
-              onClick={(e) => {
-                const img = e.currentTarget.querySelector("img");
-                const src = plate ? illustrationUrl(cover.id, plate) : photoUrl(cover.id);
-                if (img) setViewing({ id: "capa", source: img, thumbSrc: src, fullSrc: src, alt: img.alt, fit: plate ? "contain" : "cover", share: shareOf(cover) });
-              }}
-            >
-              {plate ? (
-                // prancha inteira, sem corte: o fundo do container é o mesmo papel da ilustração
-                <img
-                  src={illustrationUrl(cover.id, plate)}
-                  alt={`Prancha botânica de ${plant.nickname}`}
-                  className={`h-full w-full object-contain ${viewing?.id === "capa" ? "invisible" : ""}`}
-                />
-              ) : (
+      {!sheetOpen ? (
+        /* Exsicata recolhida: miniatura da capa, nome e lugar; o resto abre num toque */
+        <section className="cartao mt-2 flex items-center gap-3.5 p-3 shadow-caderno" aria-label="Exsicata">
+          <div className={`fixada size-[5.5rem] shrink-0 overflow-hidden rounded-md ${cover ? "" : "flex items-center justify-center bg-salvia-clara/60"}`}>
+            {cover ? (
+              <button
+                type="button"
+                aria-label="Ampliar foto de capa"
+                className="block h-full w-full cursor-zoom-in"
+                onClick={(e) => zoomCover(e.currentTarget, "capa-mini", false)}
+              >
                 <img
                   src={photoUrl(cover.id)}
-                  alt={`Foto mais recente de ${plant.nickname}`}
-                  className={`h-full w-full rounded-sm object-cover ${viewing?.id === "capa" ? "invisible" : ""}`}
+                  alt={`Foto de capa de ${plant.nickname}`}
+                  className={`h-full w-full object-cover ${viewing?.id === "capa-mini" ? "invisible" : ""}`}
                 />
-              )}
-            </button>
-          ) : (
-            <PressedOrchid className="h-40 w-24" />
-          )}
-          {cover?.illustrationStatus === "pending" && !plate && (
-            <span className="selo selo-ocre absolute bottom-3 left-3 z-[2]">Desenhando a prancha…</span>
-          )}
+              </button>
+            ) : (
+              <PressedOrchid className="h-16 w-10" />
+            )}
+          </div>
           <button
             type="button"
-            onClick={() => setChangingCover(true)}
-            className="absolute right-3 bottom-3 z-[2] inline-flex min-h-11 items-center gap-2 rounded-full border border-contorno bg-folha px-3.5 text-[0.85rem] font-medium text-tinta shadow-sm active:bg-salvia-clara"
+            onClick={() => setSheetOpen(true)}
+            aria-expanded={false}
+            aria-label={`Abrir a exsicata de ${plant.nickname}`}
+            className="flex min-h-11 min-w-0 flex-1 items-center gap-2 self-stretch text-left"
           >
-            <Icon name="image" className="size-4" />
-            Trocar capa
+            <span className="min-w-0 flex-1">
+              <span className="eyebrow block">{accession(plant.accessionNumber)}</span>
+              <span className="mt-0.5 block font-serif text-[1.2rem] leading-tight [overflow-wrap:anywhere]">
+                <PlantTaxon plant={plant} /> <OriginFlag origin={plantOrigin(plant)} />
+              </span>
+              <span className="mt-0.5 block truncate font-serif text-[0.98rem] text-folhagem italic">{plant.nickname}</span>
+              {current && (
+                <span className="typed mt-1 flex items-center gap-1 text-[0.7rem]">
+                  <Icon name="pin" className="size-3.5 shrink-0" />
+                  <span className="truncate">{current.placeName ?? environmentLabel(current.environment)}</span>
+                </span>
+              )}
+            </span>
+            <Icon name="chevron" className="size-4 shrink-0 rotate-90 text-musgo" />
           </button>
-        </div>
-        <div className="border-t border-linha px-5 py-5 sm:border-t-0 sm:border-l">
-          <div className="typed mb-3 flex justify-between gap-2 border-b border-contorno pb-2.5 text-[0.68rem] tracking-[0.06em] uppercase">
-            <span>Herbário Orchidiary</span>
-            <span>{accession(plant.accessionNumber)}</span>
-          </div>
-          {plant.taxon && plant.taxon.lineage.length > 1 && (
-            <p className="typed text-[0.7rem] leading-relaxed">{ancestorsLabel(plant.taxon.lineage)}</p>
-          )}
-          <p className="mt-1 font-serif text-[1.5rem] leading-tight [overflow-wrap:anywhere]">
-            <PlantTaxon plant={plant} />
-          </p>
-          <ParentsList plant={plant} />
-          <ReceivedName plant={plant} />
-          <ul className="mt-4 grid gap-2 text-[0.88rem]">
-            {current && (
-              <DataRow icon="pin">
-                {current.placeName ? `${current.placeName}, ` : ""}
-                {environmentLabel(current.environment)}
-                {formatLocality(current) && <span className="block">{formatLocality(current)}</span>}
-                <span className="typed block text-[0.75rem] text-musgo">{coords(current)}</span>
-              </DataRow>
-            )}
-            {first && <DataRow icon="sprout">Na coleção desde {typedDate(plant.acquiredAt ?? first.validFrom)}</DataRow>}
-            {locations.length > 1 && <DataRow icon="arrow-right">Já passou por {locations.length} lugares</DataRow>}
-          </ul>
-          <CareLink plant={plant} />
-        </div>
-      </section>
+        </section>
+      ) : (
+        <>
+          <header className="mt-2 mb-5">
+            <div className="flex items-center justify-between gap-3">
+              <p className="eyebrow">{accession(plant.accessionNumber)}</p>
+              <button
+                type="button"
+                onClick={() => setSheetOpen(false)}
+                aria-expanded={true}
+                className="inline-flex min-h-11 items-center gap-1.5 text-[0.85rem] text-musgo"
+              >
+                Recolher
+                <Icon name="chevron" className="size-4 -rotate-90" />
+              </button>
+            </div>
+            <h1 className="mt-1.5 text-[2.35rem] leading-[1.08] tracking-[-0.03em] [overflow-wrap:anywhere]">
+              <PlantTaxon plant={plant} /> <OriginFlag origin={plantOrigin(plant)} />
+            </h1>
+            <PlantFormula plant={plant} className="mt-1.5 block font-serif text-[1.2rem] leading-snug text-folhagem [overflow-wrap:anywhere]" />
+            <p className="mt-1.5 font-serif text-[1.15rem] text-folhagem italic">{plant.nickname}</p>
+          </header>
+
+          {/* A exsicata: a prancha presa na página e a etiqueta com os dados */}
+          <section className="overflow-hidden rounded-xl border border-linha bg-folha shadow-caderno sm:grid sm:grid-cols-2" aria-label="Exsicata">
+            <div className={`fixada flex h-72 items-center justify-center p-5 ${plate ? "bg-prancha" : "bg-salvia-clara/60"}`}>
+              {cover ? (
+                <button
+                  type="button"
+                  aria-label={plate ? "Ampliar prancha botânica" : "Ampliar foto de capa"}
+                  className="block h-full w-full cursor-zoom-in"
+                  onClick={(e) => zoomCover(e.currentTarget, "capa", true)}
+                >
+                  {plate ? (
+                    // prancha inteira, sem corte: o fundo do container é o mesmo papel da ilustração
+                    <img
+                      src={illustrationUrl(cover.id, plate)}
+                      alt={`Prancha botânica de ${plant.nickname}`}
+                      className={`h-full w-full object-contain ${viewing?.id === "capa" ? "invisible" : ""}`}
+                    />
+                  ) : (
+                    <img
+                      src={photoUrl(cover.id)}
+                      alt={`Foto mais recente de ${plant.nickname}`}
+                      className={`h-full w-full rounded-sm object-cover ${viewing?.id === "capa" ? "invisible" : ""}`}
+                    />
+                  )}
+                </button>
+              ) : (
+                <PressedOrchid className="h-40 w-24" />
+              )}
+              {cover?.illustrationStatus === "pending" && !plate && (
+                <span className="selo selo-ocre absolute bottom-3 left-3 z-[2]">Desenhando a prancha…</span>
+              )}
+              <button
+                type="button"
+                onClick={() => setChangingCover(true)}
+                className="absolute right-3 bottom-3 z-[2] inline-flex min-h-11 items-center gap-2 rounded-full border border-contorno bg-folha px-3.5 text-[0.85rem] font-medium text-tinta shadow-sm active:bg-salvia-clara"
+              >
+                <Icon name="image" className="size-4" />
+                Trocar capa
+              </button>
+            </div>
+            <div className="border-t border-linha px-5 py-5 sm:border-t-0 sm:border-l">
+              <div className="typed mb-3 flex justify-between gap-2 border-b border-contorno pb-2.5 text-[0.68rem] tracking-[0.06em] uppercase">
+                <span>Herbário Orchidiary</span>
+                <span>{accession(plant.accessionNumber)}</span>
+              </div>
+              {plant.taxon && plant.taxon.lineage.length > 1 && (
+                <p className="typed text-[0.7rem] leading-relaxed">{ancestorsLabel(plant.taxon.lineage)}</p>
+              )}
+              <p className="mt-1 font-serif text-[1.5rem] leading-tight [overflow-wrap:anywhere]">
+                <PlantTaxon plant={plant} />
+              </p>
+              <ParentsList plant={plant} />
+              <ReceivedName plant={plant} />
+              <ul className="mt-4 grid gap-2 text-[0.88rem]">
+                {current && (
+                  <DataRow icon="pin">
+                    {current.placeName ? `${current.placeName}, ` : ""}
+                    {environmentLabel(current.environment)}
+                    {formatLocality(current) && <span className="block">{formatLocality(current)}</span>}
+                    <span className="typed block text-[0.75rem] text-musgo">{coords(current)}</span>
+                  </DataRow>
+                )}
+                {first && <DataRow icon="sprout">Na coleção desde {typedDate(plant.acquiredAt ?? first.validFrom)}</DataRow>}
+                {locations.length > 1 && <DataRow icon="arrow-right">Já passou por {locations.length} lugares</DataRow>}
+              </ul>
+              <CareLink plant={plant} />
+            </div>
+          </section>
+        </>
+      )}
 
       <ClimatePanel plantId={plant.id} plantName={plant.nickname} sharePlant={sharePlant} locations={locations} weather={weather} />
 
