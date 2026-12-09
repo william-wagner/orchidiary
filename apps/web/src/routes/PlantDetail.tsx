@@ -1,9 +1,10 @@
-import { formatLocality, joinsBatch } from "@orchidiary/shared";
+import { type DiaryEntry, foldPhotoDays, formatLocality, joinsBatch } from "@orchidiary/shared";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { type FormEvent, Fragment, type ReactNode, useMemo, useState } from "react";
 import { Link, useLocation, useParams } from "react-router";
 import { ClimatePanel } from "../components/ClimatePanel.tsx";
 import { CoverSheet } from "../components/CoverSheet.tsx";
+import { type DayAction, DayStory } from "../components/DayStory.tsx";
 import { MovePrompt } from "../components/MovePrompt.tsx";
 import { PhotoCapture } from "../components/PhotoCapture.tsx";
 import { PhotoViewer } from "../components/PhotoViewer.tsx";
@@ -26,7 +27,7 @@ import {
 } from "../lib/api.ts";
 import { useMe } from "../lib/auth.tsx";
 import { coverOf } from "../lib/cover.ts";
-import { EVENT_ICON, EVENT_LABEL, STAMPED, stampTone } from "../lib/events.ts";
+import { chipTone, EVENT_ICON, EVENT_LABEL, STAMPED, stampTone } from "../lib/events.ts";
 import { accession, coords, environmentLabel, monthHeading, typedDate } from "../lib/format.ts";
 
 const QUICK_EVENTS = ["watering", "fertilizing", "bloom_start", "new_growth"] as const;
@@ -57,6 +58,23 @@ function placeNameAt(locations: PlantLocation[], at: string) {
 const chip =
   "inline-flex min-h-11 items-center gap-1.5 rounded-lg border border-linha bg-folha px-3 text-[0.85rem] text-folhagem active:bg-salvia-clara disabled:opacity-45";
 
+type EventItem = Extract<Item, { kind: "event" }>;
+
+/** Dia com duas ou mais fotos vira uma entrada só, com as ações do dia como legenda */
+const foldDays = (items: Item[]) =>
+  foldPhotoDays(items, {
+    dayOf: (it) => typedDate(it.at),
+    at: (it) => it.at,
+    isPhoto: (it) => it.kind === "photo",
+    isAction: (it) => it.kind === "event",
+  });
+
+const entryAt = (en: DiaryEntry<Item>) => (en.kind === "item" ? en.item.at : en.photos[0]!.at);
+const entryKey = (en: DiaryEntry<Item>) =>
+  en.kind === "photoDay" ? `dia-${en.day}` : `${en.item.kind}-${en.item.kind === "photo" ? en.item.photo.id : en.item.id}`;
+const photosOf = (items: Item[]) => items.flatMap((it) => (it.kind === "photo" ? [it.photo] : []));
+const actionsOf = (items: Item[]) => items.filter((it): it is EventItem => it.kind === "event");
+
 function itemIcon(it: Item): IconName {
   if (it.kind === "photo") return "camera";
   if (it.kind === "reading") return "thermometer";
@@ -86,6 +104,8 @@ export function PlantDetail() {
   const [pendingMove, setPendingMove] = useState<{ check: LocationCheck; takenAt: string } | null>(null);
   const [showReading, setShowReading] = useState(false);
   const [changingCover, setChangingCover] = useState(false);
+  /** Fotos de um dia abertas em tela cheia, com as ações do dia como legenda */
+  const [story, setStory] = useState<{ photos: Photo[]; actions: DayAction[]; place: string | null; start: number } | null>(null);
   const [batch, setBatch] = useState<{ place: { id: string; name: string }; action: BatchAction } | null>(null);
   /** Foto ampliada: a capa ("capa") ou uma foto do livro (o id dela) */
   const [viewing, setViewing] = useState<{
@@ -151,7 +171,7 @@ export function PlantDetail() {
     ].sort((a, b) => b.at.localeCompare(a.at));
   }, [timeline.data]);
 
-  // Agrupa o livro de registro por mês
+  // Agrupa o livro de registro por mês; dentro do mês, junta as fotos de um mesmo dia
   const groups = useMemo(() => {
     const out: Array<{ month: string; items: Item[] }> = [];
     for (const it of items) {
@@ -160,7 +180,7 @@ export function PlantDetail() {
       if (last?.month === month) last.items.push(it);
       else out.push({ month, items: [it] });
     }
-    return out;
+    return out.map((g) => ({ month: g.month, entries: foldDays(g.items) }));
   }, [items]);
 
   if (!timeline.data) return <p className="typed p-6">Abrindo a exsicata…</p>;
@@ -318,20 +338,38 @@ export function PlantDetail() {
           <div key={g.month}>
             <h3 className="mt-6 mb-4 font-serif text-[1.05rem] text-musgo italic first-letter:uppercase">{g.month}</h3>
             <ol>
-              {g.items.map((it, i) => (
-                <Fragment key={`${it.kind}-${it.kind === "photo" ? it.photo.id : it.id}`}>
+              {g.entries.map((en, i) => {
+                const at = entryAt(en);
+                const prev = g.entries[i - 1];
+                const it = en.kind === "item" ? en.item : null;
+                return (
+                <Fragment key={entryKey(en)}>
                 {/* separador entre um dia e o seguinte (mesma data de etiqueta que aparece na linha) */}
-                {i > 0 && typedDate(g.items[i - 1]?.at ?? it.at) !== typedDate(it.at) && (
+                {prev && typedDate(entryAt(prev)) !== typedDate(at) && (
                   <li role="separator" className="mb-5 border-t-[1.5px] border-dotted border-contorno" />
                 )}
                 <li className="group grid grid-cols-[4.6rem_1.25rem_minmax(0,1fr)] gap-x-2">
-                  <span className="typed pt-1 text-[0.68rem]">{typedDate(it.at)}</span>
+                  <span className="typed pt-1 text-[0.68rem]">{typedDate(at)}</span>
                   <span className="relative flex justify-center pt-0.5 text-folhagem">
-                    <Icon name={itemIcon(it)} className="size-4" />
+                    <Icon name={it ? itemIcon(it) : "camera"} className="size-4" />
                     <span className="absolute top-6 -bottom-1 w-px bg-linha group-last:hidden" aria-hidden="true" />
                   </span>
                   <div className="min-w-0 pb-6 pl-1">
-                    {it.kind === "photo" && (
+                    {en.kind === "photoDay" && (
+                      <PhotoDay
+                        photos={photosOf(en.photos)}
+                        actions={actionsOf(en.actions)}
+                        onOpen={(start) =>
+                          setStory({
+                            photos: photosOf(en.photos),
+                            actions: actionsOf(en.actions),
+                            place: placeNameAt(locations, at),
+                            start,
+                          })
+                        }
+                      />
+                    )}
+                    {it?.kind === "photo" && (
                       <>
                         <p className="font-serif text-[1.1rem]">Fotografia{it.photo.caption ? `: ${it.photo.caption}` : ""}</p>
                         <div className="fixada mt-3 max-w-[15rem] -rotate-1 border border-linha bg-folha p-2 pb-3 shadow-sm">
@@ -365,7 +403,7 @@ export function PlantDetail() {
                         </div>
                       </>
                     )}
-                    {it.kind === "event" && (
+                    {it?.kind === "event" && (
                       <div>
                         <p className="flex flex-wrap items-center gap-2 font-serif text-[1.1rem]">
                           {EVENT_LABEL[it.type] ?? it.type}
@@ -383,7 +421,7 @@ export function PlantDetail() {
                         )}
                       </div>
                     )}
-                    {it.kind === "reading" && (
+                    {it?.kind === "reading" && (
                       <div>
                         <p className="font-serif text-[1.1rem]">
                           Medição:{" "}
@@ -407,7 +445,8 @@ export function PlantDetail() {
                   </div>
                 </li>
                 </Fragment>
-              ))}
+                );
+              })}
             </ol>
           </div>
         ))}
@@ -437,6 +476,18 @@ export function PlantDetail() {
         />
       )}
 
+      {story && (
+        <DayStory
+          plantName={plant.nickname}
+          photos={story.photos}
+          actions={story.actions}
+          place={story.place}
+          sharePlant={sharePlant}
+          startIndex={story.start}
+          onClose={() => setStory(null)}
+        />
+      )}
+
       {changingCover && (
         <CoverSheet
           plant={plant}
@@ -457,6 +508,56 @@ export function PlantDetail() {
         />
       )}
     </main>
+  );
+}
+
+/**
+ * Dia com mais de uma foto no livro: um mosaico (uma grande e duas pequenas, "+N" quando
+ * há mais) e, embaixo, as ações do dia como legenda. Tocar numa foto abre o dia em tela cheia.
+ */
+function PhotoDay({ photos, actions, onOpen }: { photos: Photo[]; actions: EventItem[]; onOpen: (index: number) => void }) {
+  const shown = photos.slice(0, 3);
+  const extra = photos.length - shown.length;
+  const types = [...new Set(actions.map((a) => a.type))];
+  const notes = actions.filter((a) => a.notes?.trim());
+  return (
+    <>
+      <p className="font-serif text-[1.1rem]">Fotografias do dia</p>
+      <div className="fixada mt-3 max-w-[22rem] -rotate-[0.6deg] border border-linha bg-folha p-2 pb-2.5 shadow-sm">
+        <div className={`grid h-44 gap-[3px] ${shown.length === 2 ? "grid-cols-2" : "grid-cols-[2fr_1fr] grid-rows-2"}`}>
+          {shown.map((p, i) => (
+            <button
+              key={p.id}
+              type="button"
+              aria-label={`Ver fotografia ${i + 1} de ${photos.length}${p.caption ? `: ${p.caption}` : ""}`}
+              onClick={() => onOpen(i)}
+              className={`relative block cursor-zoom-in overflow-hidden bg-salvia-clara ${shown.length > 2 && i === 0 ? "row-span-2" : ""}`}
+            >
+              <img src={photoUrl(p.id, "thumb")} alt="" loading="lazy" className="h-full w-full object-cover" />
+              {extra > 0 && i === shown.length - 1 && (
+                <span className="absolute inset-0 flex items-center justify-center bg-[#15201a]/45 font-serif text-[1.25rem] text-[#f7f5ec]">
+                  +{extra}
+                </span>
+              )}
+            </button>
+          ))}
+        </div>
+        <div className="mt-2.5 flex flex-wrap items-center gap-1.5">
+          {types.map((t) => (
+            <span key={t} className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5 text-[0.75rem] ${chipTone(t)}`}>
+              <Icon name={EVENT_ICON[t] ?? "note"} className="size-3.5" />
+              {(EVENT_LABEL[t] ?? t).toLocaleLowerCase("pt-BR")}
+            </span>
+          ))}
+          <span className="typed ml-auto text-[0.68rem]">{photos.length} fotos</span>
+        </div>
+        {notes.map((a) => (
+          <p key={a.id} className="mt-1.5 text-[0.82rem] leading-relaxed text-musgo">
+            {a.notes}
+          </p>
+        ))}
+      </div>
+    </>
   );
 }
 

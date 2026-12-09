@@ -43,3 +43,10 @@ export function stampTone(type: string) {
   if (type === "moved" || type === "repotting") return "selo-ocre";
   return "";
 }
+
+/** Cor do chip de uma ação na legenda das fotos do dia: mesma regra dos selos. */
+export function chipTone(type: string) {
+  if (type === "bloom_start" || type === "bloom_end") return "bg-lilas text-orquidea";
+  if (type === "moved" || type === "repotting") return "bg-ocre-claro text-ocre";
+  return "bg-salvia text-tinta";
+}
