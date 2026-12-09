@@ -124,7 +124,7 @@ export function PlantDetail() {
   const [pendingMove, setPendingMove] = useState<{ check: LocationCheck; takenAt: string } | null>(null);
   const [showReading, setShowReading] = useState(false);
   const [changingCover, setChangingCover] = useState(false);
-  /** A exsicata abre recolhida: o dia a dia é o diário, não a etiqueta */
+  /** A exsicata abre recolhida, só com a capa: o dia a dia é o diário, não a etiqueta */
   const [sheetOpen, setSheetOpen] = useState(false);
   /** Fotos de um dia abertas em tela cheia, com as ações do dia como legenda */
   const [story, setStory] = useState<{
@@ -248,74 +248,60 @@ export function PlantDetail() {
         </Link>
       </div>
 
-      {!sheetOpen ? (
-        /* Exsicata recolhida: miniatura da capa, nome e lugar; o resto abre num toque */
-        <section className="cartao mt-2 flex items-center gap-3.5 p-3 shadow-caderno" aria-label="Exsicata">
-          <div className={`fixada size-[5.5rem] shrink-0 overflow-hidden rounded-md ${cover ? "" : "flex items-center justify-center bg-salvia-clara/60"}`}>
-            {cover ? (
-              <button
-                type="button"
-                aria-label="Ampliar foto de capa"
-                className="block h-full w-full cursor-zoom-in"
-                onClick={(e) => zoomCover(e.currentTarget, "capa-mini", false)}
-              >
-                <img
-                  src={photoUrl(cover.id)}
-                  alt={`Foto de capa de ${plant.nickname}`}
-                  className={`h-full w-full object-cover ${viewing?.id === "capa-mini" ? "invisible" : ""}`}
-                />
-              </button>
-            ) : (
-              <PressedOrchid className="h-16 w-10" />
-            )}
-          </div>
+      {/* A exsicata: recolhida, a capa como polaroide; aberta, a prancha presa na página e a etiqueta */}
+      <section className="cartao mt-2 px-4 py-4 shadow-caderno" aria-label="Exsicata">
+        <h1>
           <button
             type="button"
-            onClick={() => setSheetOpen(true)}
-            aria-expanded={false}
-            aria-label={`Abrir a exsicata de ${plant.nickname}`}
-            className="flex min-h-11 min-w-0 flex-1 items-center gap-2 self-stretch text-left"
+            onClick={() => setSheetOpen((o) => !o)}
+            aria-expanded={sheetOpen}
+            aria-controls={`exsicata-${plant.id}`}
+            className="flex w-full flex-wrap items-baseline justify-between gap-x-3 gap-y-0.5 text-left"
           >
-            <span className="min-w-0 flex-1">
-              <span className="eyebrow block">{accession(plant.accessionNumber)}</span>
-              <span className="mt-0.5 block font-serif text-[1.2rem] leading-tight [overflow-wrap:anywhere]">
-                <PlantTaxon plant={plant} /> <OriginFlag origin={plantOrigin(plant)} />
-              </span>
-              <span className="mt-0.5 block truncate font-serif text-[0.98rem] text-folhagem italic">{plant.nickname}</span>
-              {current && (
-                <span className="typed mt-1 flex items-center gap-1 text-[0.7rem]">
-                  <Icon name="pin" className="size-3.5 shrink-0" />
-                  <span className="truncate">{current.placeName ?? environmentLabel(current.environment)}</span>
-                </span>
-              )}
+            <span className="flex min-w-0 items-center gap-1.5 font-serif text-[1.3rem] leading-tight">
+              <Icon name="chevron" className={`size-4 shrink-0 self-center transition-transform ${sheetOpen ? "rotate-90" : ""}`} />
+              <span className="[overflow-wrap:anywhere]">{plant.nickname}</span>
             </span>
-            <Icon name="chevron" className="size-4 shrink-0 rotate-90 text-musgo" />
+            <span className="typed text-[0.62rem] whitespace-nowrap">{accession(plant.accessionNumber)}</span>
           </button>
-        </section>
-      ) : (
-        <>
-          <header className="mt-2 mb-5">
-            <div className="flex items-center justify-between gap-3">
-              <p className="eyebrow">{accession(plant.accessionNumber)}</p>
-              <button
-                type="button"
-                onClick={() => setSheetOpen(false)}
-                aria-expanded={true}
-                className="inline-flex min-h-11 items-center gap-1.5 text-[0.85rem] text-musgo"
-              >
-                Recolher
-                <Icon name="chevron" className="size-4 -rotate-90" />
-              </button>
-            </div>
-            <h1 className="mt-1.5 text-[2.35rem] leading-[1.08] tracking-[-0.03em] [overflow-wrap:anywhere]">
-              <PlantTaxon plant={plant} /> <OriginFlag origin={plantOrigin(plant)} />
-            </h1>
-            <PlantFormula plant={plant} className="mt-1.5 block font-serif text-[1.2rem] leading-snug text-folhagem [overflow-wrap:anywhere]" />
-            <p className="mt-1.5 font-serif text-[1.15rem] text-folhagem italic">{plant.nickname}</p>
-          </header>
+        </h1>
 
-          {/* A exsicata: a prancha presa na página e a etiqueta com os dados */}
-          <section className="overflow-hidden rounded-xl border border-linha bg-folha shadow-caderno sm:grid sm:grid-cols-2" aria-label="Exsicata">
+        {!sheetOpen ? (
+          <div id={`exsicata-${plant.id}`}>
+            <div className="fixada mx-1 mt-3.5 -rotate-[0.6deg] border border-linha bg-folha p-2 pb-2.5 shadow-sm">
+              {cover ? (
+                <button
+                  type="button"
+                  aria-label="Ampliar foto de capa"
+                  className="block w-full cursor-zoom-in"
+                  onClick={(e) => zoomCover(e.currentTarget, "capa-mini", false)}
+                >
+                  <img
+                    src={photoUrl(cover.id)}
+                    alt={`Foto de capa de ${plant.nickname}`}
+                    className={`aspect-[4/3] w-full object-cover ${viewing?.id === "capa-mini" ? "invisible" : ""}`}
+                  />
+                </button>
+              ) : (
+                <div className="flex aspect-[4/3] w-full flex-col items-center justify-center gap-2 bg-salvia-clara/60 text-[0.85rem] text-musgo">
+                  <PressedOrchid className="h-24 w-14" />
+                  Sem foto de capa
+                </div>
+              )}
+              <p className="typed mt-2 flex justify-between gap-2 px-0.5 text-[0.68rem]">
+                <span className="truncate">
+                  {current ? [current.placeName, environmentLabel(current.environment)].filter(Boolean).join(" · ") : ""}
+                </span>
+                {cover && <span className="shrink-0">{typedDate(cover.takenAt)}</span>}
+              </p>
+            </div>
+            <p className="mt-3.5 font-serif text-[1.15rem] leading-snug [overflow-wrap:anywhere]">
+              <PlantTaxon plant={plant} /> <OriginFlag origin={plantOrigin(plant)} />
+            </p>
+            <PlantFormula plant={plant} className="mt-0.5 block font-serif text-[0.95rem] leading-snug text-folhagem [overflow-wrap:anywhere]" />
+          </div>
+        ) : (
+          <div id={`exsicata-${plant.id}`} className="mt-4 overflow-hidden rounded-lg border border-linha sm:grid sm:grid-cols-2">
             <div className={`fixada flex h-72 items-center justify-center p-5 ${plate ? "bg-prancha" : "bg-salvia-clara/60"}`}>
               {cover ? (
                 <button
@@ -363,8 +349,9 @@ export function PlantDetail() {
                 <p className="typed text-[0.7rem] leading-relaxed">{ancestorsLabel(plant.taxon.lineage)}</p>
               )}
               <p className="mt-1 font-serif text-[1.5rem] leading-tight [overflow-wrap:anywhere]">
-                <PlantTaxon plant={plant} />
+                <PlantTaxon plant={plant} /> <OriginFlag origin={plantOrigin(plant)} />
               </p>
+              <PlantFormula plant={plant} className="mt-1 block font-serif text-[1.05rem] leading-snug text-folhagem [overflow-wrap:anywhere]" />
               <ParentsList plant={plant} />
               <ReceivedName plant={plant} />
               <ul className="mt-4 grid gap-2 text-[0.88rem]">
@@ -381,9 +368,9 @@ export function PlantDetail() {
               </ul>
               <CareLink plant={plant} />
             </div>
-          </section>
-        </>
-      )}
+          </div>
+        )}
+      </section>
 
       <ClimatePanel plantId={plant.id} plantName={plant.nickname} sharePlant={sharePlant} locations={locations} weather={weather} />
 
