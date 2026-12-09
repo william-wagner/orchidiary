@@ -1,12 +1,12 @@
 import { type ComfortRanges, dayComfort, type DiaryEntry, foldPhotoDays, formatLocality, joinsBatch, toLocalDate } from "@orchidiary/shared";
 import { type QueryClient, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { type FormEvent, Fragment, type ReactNode, useMemo, useState } from "react";
+import { type FormEvent, Fragment, type ReactNode, useEffect, useMemo, useState } from "react";
 import { Link, useLocation, useParams } from "react-router";
+import { ActionDial, type DialAction } from "../components/ActionDial.tsx";
 import { ClimatePanel } from "../components/ClimatePanel.tsx";
 import { CoverSheet } from "../components/CoverSheet.tsx";
 import { type DayAction, type DayClimate, DayStory } from "../components/DayStory.tsx";
 import { MovePrompt } from "../components/MovePrompt.tsx";
-import { PhotoCapture } from "../components/PhotoCapture.tsx";
 import { PhotoViewer } from "../components/PhotoViewer.tsx";
 import { OriginFlag } from "../components/OriginFlag.tsx";
 import { type BatchAction, PlaceBatchSheet } from "../components/PlaceBatchSheet.tsx";
@@ -77,9 +77,6 @@ function dayClimate(t: Timeline, at: string, ranges: Partial<ComfortRanges> | nu
     comfort: weather && ranges ? dayComfort(weather, ranges) : null,
   };
 }
-
-const chip =
-  "inline-flex min-h-11 items-center gap-1.5 rounded-lg border border-linha bg-folha px-3 text-[0.85rem] text-folhagem active:bg-salvia-clara disabled:opacity-45";
 
 type EventItem = Extract<Item, { kind: "event" }>;
 
@@ -162,7 +159,11 @@ export function PlantDetail() {
       refresh();
       const action = BATCH_SHORTCUT[type];
       const others = neighbors.filter((p) => p.id !== id && joinsBatch(p.status)).length;
-      if (!action || !current?.placeId || !current.placeName || others === 0) return;
+      // o botão flutuante fecha ao escolher: o aviso confirma o que entrou no diário
+      if (!action || !current?.placeId || !current.placeName || others === 0) {
+        toast({ message: `Registrado no diário: ${(EVENT_LABEL[type] ?? type).toLocaleLowerCase("pt-BR")}.` });
+        return;
+      }
       const place = { id: current.placeId, name: current.placeName };
       toast({
         message: `${EVENT_LABEL[type]} registrada. Fazer o mesmo ${others === 1 ? "na outra planta" : `nas outras ${others} plantas`} de ${place.name}?`,
@@ -321,40 +322,32 @@ export function PlantDetail() {
 
       <ClimatePanel plantId={plant.id} plantName={plant.nickname} sharePlant={sharePlant} locations={locations} weather={weather} />
 
-      <section className="mt-6 space-y-3" aria-label="Registrar">
-        {photoError && !cover && (
-          <p className="text-[0.9rem] text-alerta">A planta foi tombada, mas a foto de capa não foi enviada ({photoError}). Tente de novo pelo botão da câmera.</p>
-        )}
-        <PhotoCapture
-          plantId={plant.id}
-          floating
-          onSaved={({ photo, locationCheck }) => {
-            refresh();
-            if (locationCheck?.mismatch) setPendingMove({ check: locationCheck, takenAt: photo.takenAt });
-          }}
-        />
-        <div className="flex flex-wrap gap-2">
-          {QUICK_EVENTS.map((t) => (
-            <button key={t} onClick={() => addEvent.mutate(t)} disabled={addEvent.isPending} className={chip}>
-              <Icon name={EVENT_ICON[t] ?? "note"} className="size-4" />
-              {EVENT_LABEL[t]}
-            </button>
-          ))}
-          <button onClick={() => setShowReading((v) => !v)} className={chip} aria-expanded={showReading}>
-            <Icon name="thermometer" className="size-4" />
-            Temperatura e umidade
-          </button>
-        </div>
-        {showReading && (
-          <ReadingForm
-            plantId={plant.id}
-            onSaved={() => {
-              setShowReading(false);
-              refresh();
-            }}
-          />
-        )}
-      </section>
+      {photoError && !cover && (
+        <p className="mt-6 text-[0.9rem] text-alerta">
+          A planta foi tombada, mas a foto de capa não foi enviada ({photoError}). Tente de novo pelo botão da câmera.
+        </p>
+      )}
+
+      <ActionDial
+        plantId={plant.id}
+        busy={addEvent.isPending}
+        onPhotoSaved={({ photo, locationCheck }) => {
+          refresh();
+          if (locationCheck?.mismatch) setPendingMove({ check: locationCheck, takenAt: photo.takenAt });
+        }}
+        actions={[
+          ...QUICK_EVENTS.map(
+            (t): DialAction => ({
+              id: t,
+              label: EVENT_LABEL[t] ?? t,
+              icon: EVENT_ICON[t] ?? "note",
+              tone: t === "bloom_start" ? "flor" : undefined,
+              onSelect: () => addEvent.mutate(t),
+            }),
+          ),
+          { id: "reading", label: "Temperatura e umidade", icon: "thermometer", onSelect: () => setShowReading(true) },
+        ]}
+      />
 
       <section className="mt-9 pb-16" aria-label="Livro de registro">
         <h2 className="border-b border-linha pb-3 text-[1.75rem] tracking-[-0.02em]">Livro de registro</h2>
@@ -530,6 +523,19 @@ export function PlantDetail() {
         />
       )}
 
+      {showReading && (
+        <ReadingSheet
+          plantId={plant.id}
+          plantName={plant.nickname}
+          onClose={() => setShowReading(false)}
+          onSaved={() => {
+            setShowReading(false);
+            refresh();
+            toast({ message: "Medição anotada no diário." });
+          }}
+        />
+      )}
+
       {batch && (
         <PlaceBatchSheet
           place={batch.place}
@@ -601,6 +607,50 @@ function DataRow({ icon, children }: { icon: IconName; children: ReactNode }) {
   );
 }
 
+/** Painel de baixo para anotar temperatura e umidade, aberto pelo botão flutuante */
+function ReadingSheet({
+  plantId,
+  plantName,
+  onClose,
+  onSaved,
+}: {
+  plantId: string;
+  plantName: string;
+  onClose: () => void;
+  onSaved: () => void;
+}) {
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => e.key === "Escape" && onClose();
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [onClose]);
+
+  return (
+    <div className="fixed inset-0 z-20 flex items-end bg-[#24382a]/40 backdrop-blur-[3px]" onClick={onClose}>
+      <div
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="reading-title"
+        onClick={(e) => e.stopPropagation()}
+        className="pagina mx-auto w-full max-w-2xl rounded-t-2xl border border-b-0 border-linha bg-folha px-5 pt-5 pb-[calc(1.25rem+env(safe-area-inset-bottom))] shadow-caderno"
+      >
+        <div className="mb-4 flex items-start justify-between gap-3">
+          <div className="min-w-0">
+            <p className="eyebrow">{plantName}</p>
+            <h2 id="reading-title" className="mt-1 text-[1.75rem] tracking-[-0.02em]">
+              Temperatura e umidade
+            </h2>
+          </div>
+          <button type="button" onClick={onClose} aria-label="Fechar" className="grid size-11 shrink-0 place-items-center rounded-full text-musgo active:bg-salvia-clara">
+            <Icon name="close" className="size-5" />
+          </button>
+        </div>
+        <ReadingForm plantId={plantId} onSaved={onSaved} />
+      </div>
+    </div>
+  );
+}
+
 function ReadingForm({ plantId, onSaved }: { plantId: string; onSaved: () => void }) {
   const save = useMutation({
     mutationFn: (body: unknown) => api.post(`/plants/${plantId}/readings`, body),
@@ -613,10 +663,10 @@ function ReadingForm({ plantId, onSaved }: { plantId: string; onSaved: () => voi
     save.mutate({ temperature: num("temperature"), humidity: num("humidity") });
   }
   return (
-    <form onSubmit={onSubmit} className="cartao space-y-3 p-4">
+    <form onSubmit={onSubmit} className="space-y-3">
       <div className="grid grid-cols-2 gap-3">
         <Field label="Temperatura (°C)">
-          <Input name="temperature" type="number" step="0.1" inputMode="decimal" />
+          <Input name="temperature" type="number" step="0.1" inputMode="decimal" autoFocus />
         </Field>
         <Field label="Umidade (%)">
           <Input name="humidity" type="number" step="1" min="0" max="100" inputMode="numeric" />
