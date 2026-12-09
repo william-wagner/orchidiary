@@ -139,8 +139,8 @@ Ajustes em algo que já existe (usabilidade, desempenho, visual, textos).
 
 - [ ] Botão flutuante de foto animado enquanto a foto sobe
   - Enquanto a foto nova está sendo enviada, o botão flutuante de fotografar vira um botão animado que mostra que está carregando, para ficar claro que o envio está em andamento. Volta ao normal quando o envio termina (ou falha).
-- [ ] Ordenação na Coleção
-  - Hoje a Coleção vem pelo nº de tombo, do mais novo para o mais antigo (`GET /plants`). Passa a ter um seletor de ordenação; o padrão é **última alteração**: a planta com o evento registrado mais recentemente vem primeiro.
+- [x] Ordem da Coleção, por padrão a planta com registro mais recente primeiro (média)
+  - Feito: seletor "Ordem" acima da grade com Recentes (padrão), Nº de tombo e Nome, que soma com a busca e os filtros e fica na URL (`?ordem=`, ausente em Recentes). "Recentes" usa o último registro no livro: foto, ocorrência (inclusive as de lote), medição da planta, medição do lugar onde ela está desde que chegou lá, mudança de local ou edição da ficha; vale a data em que o registro foi feito, não a da ocorrência. A API devolve `lastActivityAt` e `name` na Coleção; regra e desempates em `packages/shared/src/collectionOrder.ts`.
 
 ## Ideias
 

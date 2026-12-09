@@ -16,5 +16,6 @@ export * from "./chart.ts";
 export * from "./externalCalls.ts";
 export * from "./roadmap.ts";
 export * from "./plantSearch.ts";
+export * from "./collectionOrder.ts";
 export * from "./share.ts";
 export * from "./diary.ts";
