@@ -37,7 +37,8 @@ export function ActionDial({ plantId, onPhotoSaved, actions, busy = false }: Pro
   useEffect(() => {
     if (!open) return;
     // quem abriu pelo teclado cai direto na primeira ação
-    if (toggleRef.current === document.activeElement && toggleRef.current.matches(":focus-visible")) firstRef.current?.focus();
+    const toggle = toggleRef.current;
+    if (toggle && toggle === document.activeElement && toggle.matches(":focus-visible")) firstRef.current?.focus();
     const onKey = (e: KeyboardEvent) => {
       if (e.key !== "Escape") return;
       setOpen(false);
